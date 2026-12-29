@@ -25,3 +25,12 @@ When using Spring Boot you can register a `PulsarContainerFactoryCustomizer<{con
 [discrete]
 === Without Spring Boot
 However, if you are instead manually configuring the components, you will have to update the container startup properties accordingly when constructing the message listener container factory.
+
+== Listener container defaults
+
+A listener inherits the factory's consumer start timeout, topics or topic pattern, and schema type.
+Specifying topics or a pattern replaces the factory's topic selection.
+A schema type other than `NONE` overrides the factory default.
+Each container receives its own consumer properties, with listener properties overriding matching keys.
+The annotation's `batch` flag (including its default of `false`) takes precedence over programmatic defaults.
+The message listener and resolved schema belong to the individual container.
