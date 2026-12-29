@@ -20,7 +20,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
+import java.util.Properties;
+import java.util.Set;
+
 import org.apache.pulsar.client.api.SubscriptionType;
+import org.apache.pulsar.common.schema.SchemaType;
 import org.apache.pulsar.spring.core.PulsarConsumerFactory;
 import org.apache.pulsar.spring.listener.PulsarContainerProperties;
 import org.junit.jupiter.api.Nested;
@@ -34,6 +39,51 @@ import org.springframework.core.task.AsyncTaskExecutor;
  * Unit tests for {@link ConcurrentPulsarListenerContainerFactory}.
  */
 class ConcurrentPulsarListenerContainerFactoryTests {
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void batchDefaultIsAppliedBeforeContainerCreationUnlessExplicitlyDisabled() {
+		var defaults = new PulsarContainerProperties();
+		defaults.setBatchListener(true);
+		var factory = new ConcurrentPulsarListenerContainerFactory<String>(mock(PulsarConsumerFactory.class), defaults);
+		var endpoint = org.mockito.Mockito.spy(new MethodPulsarListenerEndpoint<String>());
+		org.mockito.Mockito.doNothing().when(endpoint).setupListenerContainer(org.mockito.ArgumentMatchers.any(),
+				org.mockito.ArgumentMatchers.any());
+		endpoint.setConcurrency(1);
+		assertThat(factory.createRegisteredContainer(endpoint).getContainerProperties().isBatchListener()).isTrue();
+		endpoint.setBatchListener(false);
+		assertThat(factory.createRegisteredContainer(endpoint).getContainerProperties().isBatchListener()).isFalse();
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void inheritsDefaultsWithoutSharingListenerState() {
+		var defaults = new PulsarContainerProperties();
+		defaults.setConsumerStartTimeout(Duration.ofSeconds(60));
+		defaults.setTopics(Set.of("orders"));
+		defaults.setSchemaType(SchemaType.JSON);
+		defaults.getPulsarConsumerProperties().setProperty("consumerName", "default");
+		var factory = new ConcurrentPulsarListenerContainerFactory<String>(mock(PulsarConsumerFactory.class), defaults);
+		var endpoint = mock(PulsarListenerEndpoint.class);
+		when(endpoint.getSchemaType()).thenReturn(SchemaType.NONE);
+		when(endpoint.getConcurrency()).thenReturn(1);
+		var first = factory.createRegisteredContainer(endpoint).getContainerProperties();
+		assertThat(first.getConsumerStartTimeout()).isEqualTo(Duration.ofSeconds(60));
+		assertThat(first.getSchemaType()).isEqualTo(SchemaType.JSON);
+		assertThat(first.getTopics()).containsExactly("orders");
+		var overrides = new Properties();
+		overrides.setProperty("consumerName", "local");
+		when(endpoint.getConsumerProperties()).thenReturn(overrides);
+		when(endpoint.getTopicPattern()).thenReturn("events.*");
+		when(endpoint.getSchemaType()).thenReturn(SchemaType.STRING);
+		var second = factory.createRegisteredContainer(endpoint).getContainerProperties();
+		assertThat(second.getTopics()).isNullOrEmpty();
+		assertThat(second.getTopicsPattern()).isEqualTo("events.*");
+		assertThat(second.getSchemaType()).isEqualTo(SchemaType.STRING);
+		assertThat(second.getPulsarConsumerProperties()).containsEntry("consumerName", "local");
+		assertThat(first.getPulsarConsumerProperties()).containsEntry("consumerName", "default");
+		assertThat(defaults.getPulsarConsumerProperties()).containsEntry("consumerName", "default");
+	}
 
 	@SuppressWarnings("unchecked")
 	@Nested

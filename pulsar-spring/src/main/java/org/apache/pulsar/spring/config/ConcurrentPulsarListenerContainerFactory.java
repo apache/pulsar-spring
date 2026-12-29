@@ -22,6 +22,7 @@ import java.util.HashSet;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.apache.pulsar.client.api.SubscriptionType;
+import org.apache.pulsar.common.schema.SchemaType;
 import org.apache.pulsar.spring.core.PulsarConsumerFactory;
 import org.apache.pulsar.spring.listener.ConcurrentPulsarMessageListenerContainer;
 import org.apache.pulsar.spring.listener.PulsarContainerProperties;
@@ -67,6 +68,7 @@ public class ConcurrentPulsarListenerContainerFactory<T>
 		var containerProps = new PulsarContainerProperties();
 
 		// Map factory props (defaults) to the container props
+		containerProps.setConsumerStartTimeout(factoryProps.getConsumerStartTimeout());
 		containerProps.setConsumerTaskExecutor(factoryProps.getConsumerTaskExecutor());
 		containerProps.setSchemaResolver(factoryProps.getSchemaResolver());
 		containerProps.setTopicResolver(factoryProps.getTopicResolver());
@@ -91,6 +93,13 @@ public class ConcurrentPulsarListenerContainerFactory<T>
 		if (StringUtils.hasText(endpoint.getTopicPattern())) {
 			containerProps.setTopicsPattern(endpoint.getTopicPattern());
 		}
+		if (CollectionUtils.isEmpty(endpoint.getTopics()) && !StringUtils.hasText(endpoint.getTopicPattern())) {
+			var topics = factoryProps.getTopics();
+			if (topics != null) {
+				containerProps.setTopics(new HashSet<>(topics));
+			}
+			containerProps.setTopicsPattern(factoryProps.getTopicsPattern());
+		}
 		if (endpoint.isBatchListener()) {
 			containerProps.setBatchListener(endpoint.isBatchListener());
 		}
@@ -109,7 +118,11 @@ public class ConcurrentPulsarListenerContainerFactory<T>
 		if (containerProps.getSubscriptionType() == null) {
 			containerProps.setSubscriptionType(SubscriptionType.Exclusive);
 		}
-		containerProps.setSchemaType(endpoint.getSchemaType());
+		var schemaType = endpoint.getSchemaType();
+		if ((schemaType == null || schemaType == SchemaType.NONE) && factoryProps.getSchemaType() != null) {
+			schemaType = factoryProps.getSchemaType();
+		}
+		containerProps.setSchemaType(schemaType);
 
 		return new ConcurrentPulsarMessageListenerContainer<>(this.getConsumerFactory(), containerProps);
 	}

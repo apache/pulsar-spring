@@ -106,12 +106,12 @@ public abstract class AbstractPulsarListenerContainerFactory<C extends AbstractP
 	@SuppressWarnings("unchecked")
 	@Override
 	public C createRegisteredContainer(PulsarListenerEndpoint endpoint) {
-		C instance = createContainerInstance(endpoint);
-		JavaUtils.INSTANCE.acceptIfNotNull(endpoint.getId(), instance::setBeanName);
 		if (endpoint instanceof AbstractPulsarListenerEndpoint) {
 			configureEndpoint((AbstractPulsarListenerEndpoint<C>) endpoint);
 		}
 
+		C instance = createContainerInstance(endpoint);
+		JavaUtils.INSTANCE.acceptIfNotNull(endpoint.getId(), instance::setBeanName);
 		endpoint.setupListenerContainer(instance, this.messageConverter);
 		initializeContainer(instance, endpoint);
 		return instance;
@@ -121,7 +121,8 @@ public abstract class AbstractPulsarListenerContainerFactory<C extends AbstractP
 
 	private void configureEndpoint(AbstractPulsarListenerEndpoint<C> aplEndpoint) {
 		if (aplEndpoint.getBatchListener() == null) {
-			JavaUtils.INSTANCE.acceptIfNotNull(this.batchListener, aplEndpoint::setBatchListener);
+			aplEndpoint.setBatchListener(this.batchListener != null ? this.batchListener
+					: this.containerProperties.isBatchListener());
 		}
 	}
 
@@ -163,9 +164,19 @@ public abstract class AbstractPulsarListenerContainerFactory<C extends AbstractP
 
 		JavaUtils.INSTANCE.acceptIfNotNull(this.phase, instance::setPhase)
 			.acceptIfNotNull(this.applicationContext, instance::setApplicationContext)
-			.acceptIfNotNull(this.applicationEventPublisher, instance::setApplicationEventPublisher)
-			.acceptIfNotNull(endpoint.getConsumerProperties(),
-					instance.getContainerProperties()::setPulsarConsumerProperties);
+			.acceptIfNotNull(this.applicationEventPublisher, instance::setApplicationEventPublisher);
+		var properties = instanceProperties.getPulsarConsumerProperties();
+		properties.putAll(this.containerProperties.getPulsarConsumerProperties());
+		if (endpoint.getSubscriptionName() != null && !endpoint.getSubscriptionName().isBlank()) {
+			properties.remove("subscriptionName");
+		}
+		if (endpoint.getSubscriptionType() != null) {
+			properties.remove("subscriptionType");
+		}
+		var overrides = endpoint.getConsumerProperties();
+		if (overrides != null) {
+			properties.putAll(overrides);
+		}
 		// Update container properties if there are relevant direct consumer properties
 		instanceProperties.updateContainerProperties();
 	}
